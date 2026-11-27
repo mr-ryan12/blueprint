@@ -11,6 +11,7 @@ import express, {
 import type { Logger } from "pino";
 import type { ServerBuild } from "react-router";
 import type { ViteDevServer } from "vite";
+import { createDatabase, type Database } from "../app/lib/db.server";
 import { EnvironmentError, parseEnvironment } from "../app/lib/env.server";
 import { createLogger } from "../app/lib/logger.server";
 import {
@@ -56,14 +57,16 @@ function serveStatic(
 }
 
 async function startServer() {
-  const { mode, host, port, logLevel, settings } = parseEnvironment(
-    process.env,
-  );
+  const { mode, databaseUrl, host, port, logLevel, settings } =
+    parseEnvironment(process.env);
   const logger = createLogger(logLevel);
   const app = express();
   const server = createServer(app);
   const contexts = new WeakMap<Response, RequestContext>();
   let vite: ViteDevServer | undefined;
+  const database = createDatabase(databaseUrl, () =>
+    logger.error({ event: "database.pool_error" }, "Database pool error"),
+  );
 
   app.disable("x-powered-by");
   app.disable("trust proxy");
@@ -131,7 +134,7 @@ async function startServer() {
           if (requestContext === undefined) {
             throw new Error("Missing request context.");
           }
-          return { requestContext };
+          return { requestContext, database };
         },
       }),
     );
@@ -175,52 +178,64 @@ async function startServer() {
     server.listen(port, host);
     await once(server, "listening");
   } catch (error) {
-    await vite?.close();
+    await closeResources(server, vite, database, logger);
     throw error;
   }
 
-  registerShutdown(server, vite, logger);
+  registerShutdown(server, vite, database, logger);
   logger.info(
     { event: "server.listening", mode, host, port },
     "Blueprint listening",
   );
 }
 
+async function closeResources(
+  server: Server,
+  vite: ViteDevServer | undefined,
+  database: Database,
+  logger: Logger,
+) {
+  const deadline = setTimeout(() => {
+    logger.error(
+      { event: "server.shutdown_timeout" },
+      "Server shutdown exceeded its deadline.",
+    );
+    process.exit(1);
+  }, 10_000);
+  deadline.unref();
+
+  try {
+    const drain = server.listening
+      ? new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        })
+      : undefined;
+    // Vite closes its upgraded WebSocket connections while HTTP drains.
+    const closeVite = Promise.resolve().then(() => vite?.close());
+    const closed = await Promise.allSettled([drain, closeVite]);
+    await database.$disconnect();
+    if (closed.some(({ status }) => status === "rejected")) {
+      throw new Error("Could not close the HTTP or Vite server.");
+    }
+    clearTimeout(deadline);
+  } catch {
+    logger.error({ event: "server.shutdown_error" }, "Server shutdown failed.");
+    process.exitCode = 1;
+  }
+}
+
 function registerShutdown(
   server: Server,
   vite: ViteDevServer | undefined,
+  database: Database,
   logger: Logger,
 ) {
   let shuttingDown = false;
 
-  async function shutdown() {
-    if (shuttingDown) {
-      return;
-    }
+  function shutdown() {
+    if (shuttingDown) return;
     shuttingDown = true;
-    const deadline = setTimeout(() => {
-      logger.error(
-        { event: "server.shutdown_timeout" },
-        "Server shutdown exceeded its deadline.",
-      );
-      process.exit(1);
-    }, 10_000);
-    deadline.unref();
-
-    try {
-      const drain = new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
-      // In development, Vite closes its upgraded WebSocket connections while HTTP drains.
-      await Promise.all([drain, vite?.close()]);
-      clearTimeout(deadline);
-    } catch {
-      logger.error(
-        { event: "server.shutdown_error" },
-        "Server shutdown failed.",
-      );
-      process.exitCode = 1;
-    }
+    void closeResources(server, vite, database, logger);
   }
 
   process.on("SIGINT", () => void shutdown());

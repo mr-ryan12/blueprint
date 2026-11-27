@@ -3,6 +3,7 @@
     "*.ts",
     "eslint.config.js",
     "app/**/*",
+    "prisma/**/*.ts",
     "server/**/*",
     "scripts/**/*",
     "tests/**/*",

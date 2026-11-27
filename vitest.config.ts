@@ -18,6 +18,14 @@ export default defineConfig({
           setupFiles: ["./tests/setup.ts"],
         },
       },
+      {
+        test: {
+          name: "integration",
+          environment: "node",
+          include: ["tests/integration/**/*.test.ts"],
+          testTimeout: 60_000,
+        },
+      },
     ],
   },
 });

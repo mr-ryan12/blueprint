@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
+import type { Database } from "./db.server";
 import type { AppSettings } from "./env.server";
 
 export const requestIdHeader = "x-request-id";
@@ -16,6 +17,7 @@ export interface RequestContext {
 
 declare module "react-router" {
   interface AppLoadContext {
+    database: Database;
     requestContext: RequestContext;
   }
 }

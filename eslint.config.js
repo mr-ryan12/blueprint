@@ -31,6 +31,7 @@ export default defineConfig([
   {
     files: [
       "*.{js,ts}",
+      "prisma/**/*.ts",
       "server/**/*.ts",
       "scripts/**/*.ts",
       "tests/**/*.{ts,tsx}",
