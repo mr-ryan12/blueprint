@@ -53,6 +53,42 @@ test("renders the shell's safe not-found boundary", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("keeps health and home available with the database and notes disabled", async ({
+  page,
+  request,
+}) => {
+  const live = await request.get("/healthz");
+  expect(live.status()).toBe(200);
+  expect(live.headers()["cache-control"]).toBe("no-store");
+  expect(await live.text()).toBe("OK\n");
+
+  const ready = await request.get("/readyz");
+  expect(ready.status()).toBe(503);
+  expect(ready.headers()["cache-control"]).toBe("no-store");
+  expect(await ready.text()).toBe("Service Unavailable\n");
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Blueprint" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Example notes" })).toHaveCount(
+    0,
+  );
+
+  const forged = "/notes?EXAMPLE_NOTES_ENABLED=true";
+  const headers = {
+    "x-example-notes-enabled": "true",
+    cookie: "EXAMPLE_NOTES_ENABLED=true",
+  };
+  expect((await request.get(forged, { headers })).status()).toBe(404);
+  expect(
+    (
+      await request.post(forged, {
+        headers,
+        form: { EXAMPLE_NOTES_ENABLED: "true" },
+      })
+    ).status(),
+  ).toBe(404);
+});
+
 test("serves built JavaScript with immutable caching and conditional range responses", async ({
   page,
   request,

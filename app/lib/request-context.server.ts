@@ -18,6 +18,7 @@ export interface RequestContext {
 declare module "react-router" {
   interface AppLoadContext {
     database: Database;
+    checkDatabaseReady(): Promise<boolean>;
     requestContext: RequestContext;
   }
 }
