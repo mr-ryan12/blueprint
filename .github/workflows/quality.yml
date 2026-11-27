@@ -1,0 +1,46 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Provision pinned Yarn
+        run: |
+          npm install --global corepack@0.36.0
+          corepack enable yarn
+          corepack install
+          test "$(node --version)" = "v$(cat .nvmrc)"
+          test "$(yarn --version)" = "$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Audit dependencies
+        run: yarn audit:dependencies
+      - name: Typecheck
+        run: yarn typecheck
+      - name: Lint
+        run: yarn lint
+      - name: Check formatting
+        run: yarn format:check
+      - name: Run unit and component tests
+        run: yarn test
+      - name: Build the application
+        run: yarn build
+      - name: Install paired Chromium
+        run: yarn playwright install --with-deps chromium
+      - name: Run browser tests against the built shell
+        run: yarn test:e2e

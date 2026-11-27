@@ -1,0 +1,18 @@
+# Existing governance keeps its established formatting.
+/AGENTS.md
+/.agents/
+/.codex/
+/docs/
+
+/.react-router/
+/.yarn/
+/app/generated/
+/build/
+/coverage/
+/node_modules/
+/playwright-report/
+/test-results/
+/workspace/
+/yarn.lock
+.env
+.env.*
