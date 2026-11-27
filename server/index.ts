@@ -3,34 +3,87 @@ import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequestHandler } from "@react-router/express";
-import express from "express";
+import express, {
+  type ErrorRequestHandler,
+  type RequestHandler,
+  type Response,
+} from "express";
+import type { Logger } from "pino";
 import type { ServerBuild } from "react-router";
 import type { ViteDevServer } from "vite";
+import { EnvironmentError, parseEnvironment } from "../app/lib/env.server";
+import { createLogger } from "../app/lib/logger.server";
+import {
+  createRequestContext,
+  requestIdHeader,
+  type RequestContext,
+} from "../app/lib/request-context.server";
 
-export function resolvePort(value: string | undefined): number {
-  if (value === undefined) {
-    return 3000;
-  }
+function serveStatic(
+  root: string,
+  options: Parameters<typeof express.static>[1],
+): RequestHandler {
+  const serve = express.static(root, options);
+  return (req, res, next) =>
+    serve(req, res, (error: unknown) => {
+      if (
+        !(error instanceof Error) ||
+        !("statusCode" in error) ||
+        (error.statusCode !== 412 && error.statusCode !== 416) ||
+        res.headersSent
+      ) {
+        next(error);
+        return;
+      }
 
-  const port = Number(value);
-  if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
-    throw new Error("PORT must be an integer between 1 and 65535.");
-  }
-
-  return port;
+      // send sets the representation length on the response before reporting 416.
+      const contentRange = res.getHeader("Content-Range");
+      if (
+        error.statusCode === 416 &&
+        (typeof contentRange !== "string" ||
+          !/^bytes \*\/\d+$/.test(contentRange))
+      ) {
+        next(error);
+        return;
+      }
+      for (const header of res.getHeaderNames()) {
+        const keepRange =
+          error.statusCode === 416 && header === "content-range";
+        if (header !== requestIdHeader && !keepRange) res.removeHeader(header);
+      }
+      res.status(error.statusCode).set("Cache-Control", "no-store").end();
+    });
 }
 
 async function startServer() {
-  const mode =
-    process.env.NODE_ENV === "development" ? "development" : "production";
-  const host =
-    process.env.HOST ?? (mode === "development" ? "127.0.0.1" : "0.0.0.0");
-  const port = resolvePort(process.env.PORT);
+  const { mode, host, port, logLevel, settings } = parseEnvironment(
+    process.env,
+  );
+  const logger = createLogger(logLevel);
   const app = express();
   const server = createServer(app);
+  const contexts = new WeakMap<Response, RequestContext>();
   let vite: ViteDevServer | undefined;
 
   app.disable("x-powered-by");
+  app.disable("trust proxy");
+  app.use((req, res, next) => {
+    const context = createRequestContext(
+      req.headers[requestIdHeader],
+      logger,
+      settings,
+    );
+    contexts.set(res, context);
+    res.setHeader(requestIdHeader, context.requestId);
+    res.once("finish", () => {
+      context.logger.info({
+        event: "request.complete",
+        method: req.method,
+        statusCode: res.statusCode,
+      });
+    });
+    next();
+  });
 
   try {
     let build: ServerBuild | (() => Promise<ServerBuild>);
@@ -53,7 +106,7 @@ async function startServer() {
 
       app.use(
         "/assets",
-        express.static("build/client/assets", {
+        serveStatic("build/client/assets", {
           immutable: true,
           maxAge: "1y",
           index: false,
@@ -61,7 +114,7 @@ async function startServer() {
         }),
       );
       app.use(
-        express.static("build/client", {
+        serveStatic("build/client", {
           maxAge: 0,
           index: false,
           redirect: false,
@@ -69,7 +122,56 @@ async function startServer() {
       );
     }
 
-    app.use(createRequestHandler({ build, mode }));
+    app.use(
+      createRequestHandler({
+        build,
+        mode,
+        getLoadContext(_req, res) {
+          const requestContext = contexts.get(res);
+          if (requestContext === undefined) {
+            throw new Error("Missing request context.");
+          }
+          return { requestContext };
+        },
+      }),
+    );
+
+    const handleAdapterError: ErrorRequestHandler = (
+      error: unknown,
+      _req,
+      res,
+      _next,
+    ) => {
+      // Express identifies terminal error middleware by its four arguments.
+      void _next;
+      const context = contexts.get(res);
+      if (context === undefined) {
+        logger.error(
+          { event: "request.error", phase: "adapter" },
+          "Unexpected request error",
+        );
+      } else {
+        context.reportUnexpectedError(error, "adapter");
+      }
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      // The adapter can fail after copying some of the upstream response headers.
+      for (const header of res.getHeaderNames()) {
+        res.removeHeader(header);
+      }
+      if (context !== undefined) {
+        res.setHeader(requestIdHeader, context.requestId);
+      }
+      res.statusMessage = "Internal Server Error";
+      res
+        .status(500)
+        .set("Cache-Control", "no-store")
+        .type("text/plain")
+        .send("Unexpected Server Error");
+    };
+    app.use(handleAdapterError);
     server.listen(port, host);
     await once(server, "listening");
   } catch (error) {
@@ -77,11 +179,18 @@ async function startServer() {
     throw error;
   }
 
-  registerShutdown(server, vite);
-  console.log(`Blueprint listening on ${host}:${port}`);
+  registerShutdown(server, vite, logger);
+  logger.info(
+    { event: "server.listening", mode, host, port },
+    "Blueprint listening",
+  );
 }
 
-function registerShutdown(server: Server, vite: ViteDevServer | undefined) {
+function registerShutdown(
+  server: Server,
+  vite: ViteDevServer | undefined,
+  logger: Logger,
+) {
   let shuttingDown = false;
 
   async function shutdown() {
@@ -90,7 +199,10 @@ function registerShutdown(server: Server, vite: ViteDevServer | undefined) {
     }
     shuttingDown = true;
     const deadline = setTimeout(() => {
-      console.error("Server shutdown exceeded its deadline.");
+      logger.error(
+        { event: "server.shutdown_timeout" },
+        "Server shutdown exceeded its deadline.",
+      );
       process.exit(1);
     }, 10_000);
     deadline.unref();
@@ -103,7 +215,10 @@ function registerShutdown(server: Server, vite: ViteDevServer | undefined) {
       await Promise.all([drain, vite?.close()]);
       clearTimeout(deadline);
     } catch {
-      console.error("Server shutdown failed.");
+      logger.error(
+        { event: "server.shutdown_error" },
+        "Server shutdown failed.",
+      );
       process.exitCode = 1;
     }
   }
@@ -113,5 +228,14 @@ function registerShutdown(server: Server, vite: ViteDevServer | undefined) {
 }
 
 if (import.meta.main) {
-  await startServer();
+  try {
+    await startServer();
+  } catch (error) {
+    const message =
+      error instanceof EnvironmentError
+        ? error.message
+        : "Could not start Blueprint. Check the build output and listener availability.";
+    process.stderr.write(`${message}\n`);
+    process.exitCode = 1;
+  }
 }

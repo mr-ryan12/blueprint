@@ -9,9 +9,15 @@ export default defineConfig({
   use: { baseURL },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
-    // This shell needs no service prerequisites.
     command: "yarn start",
-    env: { HOST: host, PORT: port },
+    env: {
+      HOST: host,
+      PORT: port,
+      APP_ORIGIN: baseURL,
+      DATABASE_URL: "postgresql://placeholder@127.0.0.1:1/blueprint_shell",
+      EXAMPLE_NOTES_ENABLED: "false",
+      LOG_LEVEL: "info",
+    },
     url: baseURL,
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 12_000 },

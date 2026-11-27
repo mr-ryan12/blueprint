@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
-import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import {
+  isRouteErrorResponse,
+  Links,
+  Meta,
+  Outlet,
+  Scripts,
+  ScrollRestoration,
+  useRouteError,
+} from "react-router";
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
@@ -21,4 +29,21 @@ export function Layout({ children }: { children: ReactNode }) {
 
 export default function App() {
   return <Outlet />;
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  let heading = "Unexpected Server Error";
+  if (isRouteErrorResponse(error)) {
+    if (error.status === 404) {
+      heading = "Page not found";
+    } else if (error.status >= 400 && error.status < 500) {
+      heading = "Request could not be completed";
+    }
+  }
+  return (
+    <main>
+      <h1>{heading}</h1>
+    </main>
+  );
 }
