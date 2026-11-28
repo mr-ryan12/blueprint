@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { shellBrowserOrigin } from "../../playwright.shell.config";
+
+test.use({ baseURL: shellBrowserOrigin });
 
 test("serves meaningful home content before client JavaScript runs", async ({
   browser,

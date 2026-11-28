@@ -54,10 +54,12 @@ yarn format:check
 yarn test
 yarn build
 yarn playwright install chromium
-yarn test:e2e
+yarn test:e2e:shell
 ```
 
-The build runs without application environment values. The Chromium tests start the built shell on loopback port 4173 with an inert database URL placeholder.
+The build runs without application environment values. `yarn test:e2e:shell` starts the built shell on loopback port 4173 with an inert database URL placeholder.
+
+For the full Chromium suite, also provision a separate, empty disposable PostgreSQL 18.6 database and restricted login using the test isolation rules below. Apply the reviewed migrations to that database through the guarded test deploy command with its target supplied as `DB_TEST_TARGET` and its URL as `TEST_DATABASE_URL` for that invocation. Then inject the browser database identity as `DB_BROWSER_TARGET`, its connection as `BROWSER_DATABASE_URL`, and the distinct `DB_DEVELOPMENT_TARGET` into `yarn test:e2e`. If supplied, the integration `DB_TEST_TARGET` and shadow `DB_SHADOW_TARGET` must also be distinct. The test helper verifies the target before serving the notes app on loopback port 4174. Use the paired Chromium installed by the project command above.
 
 Build first, then run `yarn test:integration` with an explicit `TEST_DATABASE_URL`, `DB_TEST_TARGET`, and the distinct `DB_DEVELOPMENT_TARGET` injected into the test environment. Provision a fresh database per suite run on a disposable PostgreSQL 18.6 cluster. Its dedicated login must own the test database, have permission to create in `public`, have no elevated privileges or role memberships, and be unable to connect to any other database on that server. On the disposable cluster, remove the default `PUBLIC` connect grants for other databases, including `postgres` and `template1`. The suite verifies target isolation, uses only that database, cleans up its fixture rows, and leaves the applied migration for inspection. Supply a fresh disposable database for each rerun.
 

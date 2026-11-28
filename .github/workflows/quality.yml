@@ -43,4 +43,4 @@ jobs:
       - name: Install paired Chromium
         run: yarn playwright install --with-deps chromium
       - name: Run browser tests against the built shell
-        run: yarn test:e2e
+        run: yarn test:e2e:shell

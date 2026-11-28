@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #fff;
+  --color-foreground: #182630;
+  --color-primary: #14534d;
+  --color-primary-foreground: #fff;
+  --color-muted-foreground: #465761;
+  --color-accent: #e9f2ef;
+  --color-accent-foreground: #163a37;
+  --color-input: #75858c;
+  --color-ring: #12605b;
+  --color-destructive: #a02231;
+}
+
+@layer base {
+  body {
+    background: #f6f8f7;
+    color: var(--color-foreground);
+  }
+
+  body > main {
+    margin-inline: auto;
+    max-width: 48rem;
+    padding: clamp(1rem, 4vw, 3rem) 1rem;
+  }
+
+  h1 {
+    font-size: clamp(1.75rem, 1.5rem + 1vw, 2.5rem);
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  a {
+    color: var(--color-primary);
+    text-underline-offset: 0.2em;
+    text-decoration: underline;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot] {
+      transition: none !important;
+    }
+  }
+}
+
+:where(a, button, input):focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 3px;
+}

@@ -1,6 +1,5 @@
 import type { Database } from "../../lib/db.server";
 
-export const noteContentLimit = 500;
 export const noteListLimit = 50;
 
 export function listNotes(database: Database) {

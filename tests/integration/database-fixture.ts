@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import type pg from "pg";
 import type { Database } from "../../app/lib/db.server";
@@ -121,4 +122,37 @@ export async function withBuiltShell<Result>(
       await exited;
     }
   }
+}
+
+// The client intentionally does not send a terminator. A bounded server replies
+// after crossing the limit (or seeing the declared size) while upload is open.
+export function postWithoutFinishingUpload(
+  url: string,
+  headers: Record<string, string>,
+  chunks: string[],
+) {
+  return new Promise<{ status?: number; connection?: string }>(
+    (resolve, reject) => {
+      const request = httpRequest(url, {
+        method: "POST",
+        headers: { Connection: "keep-alive", ...headers },
+        agent: false,
+        signal: AbortSignal.timeout(5_000),
+      });
+      request.on("error", reject);
+      request.once("response", (response) => {
+        response.on("error", reject);
+        response.resume();
+        response.once("end", () => {
+          resolve({
+            status: response.statusCode,
+            connection: response.headers.connection,
+          });
+          request.destroy();
+        });
+      });
+      request.flushHeaders();
+      for (const chunk of chunks) request.write(chunk);
+    },
+  );
 }
