@@ -131,6 +131,7 @@ interface ObservedTarget {
   elevated: boolean;
   has_memberships: boolean;
   can_connect_elsewhere: boolean;
+  allows_other_logins: boolean;
 }
 
 export async function withVerifiedDatabaseTarget<Result>(
@@ -163,7 +164,15 @@ export async function withVerifiedDatabaseTarget<Result>(
             SELECT FROM pg_catalog.pg_database AS other
             WHERE other.datallowconn AND other.oid <> d.oid
               AND has_database_privilege(r.oid, other.oid, 'CONNECT')
-          ) AS can_connect_elsewhere
+          ) AS can_connect_elsewhere,
+          (EXISTS (
+            SELECT FROM pg_catalog.aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) AS access
+            WHERE access.grantee = 0 AND access.privilege_type = 'CONNECT'
+          ) OR EXISTS (
+            SELECT FROM pg_catalog.pg_roles AS other
+            WHERE other.rolcanlogin AND NOT other.rolsuper AND other.oid <> r.oid
+              AND has_database_privilege(other.oid, d.oid, 'CONNECT')
+          )) AS allows_other_logins
         FROM pg_catalog.pg_database AS d, pg_catalog.pg_roles AS r
         WHERE d.datname = current_database() AND r.rolname = current_user
       `);
@@ -186,7 +195,8 @@ export async function withVerifiedDatabaseTarget<Result>(
       !observed.can_create ||
       observed.elevated ||
       observed.has_memberships ||
-      (target.kind !== "development" && observed.can_connect_elsewhere)
+      (target.kind !== "development" &&
+        (observed.can_connect_elsewhere || observed.allows_other_logins))
     ) {
       throw new DatabaseTargetError(
         "PostgreSQL target identity, version or privileges do not match the selected target.",

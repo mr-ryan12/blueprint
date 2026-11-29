@@ -7,6 +7,7 @@ import {
   withVerifiedDatabaseTarget,
   type DatabaseTarget,
 } from "../app/lib/db-target.server";
+import { verifyTestMigrationHistory } from "./db-migration-state";
 
 export const notesBrowserOrigin = "http://127.0.0.1:4174";
 const listener = new URL(notesBrowserOrigin);
@@ -69,20 +70,13 @@ async function run() {
         );
       }
 
-      let empty: boolean;
-      try {
-        const {
-          rows: [state],
-        } = await client.query<{ empty: boolean }>(`
-          SELECT NOT EXISTS (SELECT FROM public."ExampleNote") AS empty
-        `);
-        empty = state?.empty === true;
-      } catch {
-        throw new DatabaseTargetError(
-          "Apply the reviewed migrations to the isolated Chromium database before running the suite.",
-        );
-      }
-      if (!empty) {
+      await verifyTestMigrationHistory(client, { requireApplied: true });
+      const {
+        rows: [state],
+      } = await client.query<{ empty: boolean }>(`
+        SELECT NOT EXISTS (SELECT FROM public."ExampleNote") AS empty
+      `);
+      if (state?.empty !== true) {
         throw new DatabaseTargetError(
           "Use an empty disposable Chromium notes database.",
         );

@@ -1334,6 +1334,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@react-router/express@patch:@react-router/express@npm%3A7.18.5#~/.yarn/patches/@react-router-express-npm-7.18.5-dda0152b92.patch":
+  version: 7.18.5
+  resolution: "@react-router/express@patch:@react-router/express@npm%3A7.18.5#~/.yarn/patches/@react-router-express-npm-7.18.5-dda0152b92.patch::version=7.18.5&hash=8d92e3"
+  dependencies:
+    "@react-router/node": "npm:7.18.5"
+  peerDependencies:
+    express: ^4.17.1 || ^5
+    react-router: 7.18.5
+    typescript: ^5.1.0 || ^6.0.0
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+  checksum: 10c0/400cb53d28ecc99cf4e08bdd1623f2dbd7ba9bd540dbb55e645a05404ea49a57a1923a9cd5302ada44b7d2b9a184c0c78741a0fdb73a19cd76706d241f4cea3d
+  languageName: node
+  linkType: hard
+
 "@react-router/node@npm:7.18.5":
   version: 7.18.5
   resolution: "@react-router/node@npm:7.18.5"
@@ -2782,7 +2798,7 @@ __metadata:
     "@radix-ui/react-label": "npm:2.1.17"
     "@radix-ui/react-slot": "npm:1.5.0"
     "@react-router/dev": "npm:7.18.5"
-    "@react-router/express": "npm:7.18.5"
+    "@react-router/express": "patch:@react-router/express@npm%3A7.18.5#~/.yarn/patches/@react-router-express-npm-7.18.5-dda0152b92.patch"
     "@react-router/node": "npm:7.18.5"
     "@tailwindcss/vite": "npm:4.3.5"
     "@testing-library/dom": "npm:10.4.2"

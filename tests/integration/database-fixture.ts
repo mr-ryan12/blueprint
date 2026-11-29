@@ -52,8 +52,8 @@ export async function withFixtureNotes<Result>(
   }
 }
 
-async function availableLoopbackPort() {
-  const server = createServer().listen(0, "127.0.0.1");
+async function availableLoopbackPort(host: string) {
+  const server = createServer().listen(0, host);
   await once(server, "listening");
   const address = server.address();
   await new Promise<void>((resolve, reject) => {
@@ -67,14 +67,15 @@ async function availableLoopbackPort() {
 
 export async function withBuiltShell<Result>(
   target: DatabaseTarget,
+  host: "127.0.0.1" | "::1",
   inspect: (origin: string) => Promise<Result>,
 ) {
-  const port = await availableLoopbackPort();
-  const origin = `http://127.0.0.1:${port}`;
+  const port = await availableLoopbackPort(host);
+  const origin = `http://${host === "::1" ? "[::1]" : host}:${port}`;
   const child = spawn(process.execPath, ["build/bootstrap/index.js"], {
     env: {
       NODE_ENV: "production",
-      HOST: "127.0.0.1",
+      HOST: host,
       PORT: String(port),
       APP_ORIGIN: origin,
       DATABASE_URL: target.url,

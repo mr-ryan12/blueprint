@@ -1,0 +1,48 @@
+diff --git a/dist/index.js b/dist/index.js
+index e70835a1fe681e43146f87c9e019f5fd9a6e26d6..9ce4d7dc71af119ed14df137972356d376e0362c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -69,11 +69,15 @@ function createRemixHeaders(requestHeaders) {
+   }
+   return headers;
+ }
++function getAuthorityPort(authority) {
++  let host = authority?.trimStart();
++  if (!host) return NaN;
++  let separator = host.startsWith("[") ? host.indexOf("]") + 1 : host.indexOf(":");
++  return host[separator] === ":" ? Number.parseInt(host.slice(separator + 1), 10) : NaN;
++}
+ function createRemixRequest(req, res) {
+-  let [, hostnamePortStr] = req.app?.enabled("trust proxy") ? req.get("X-Forwarded-Host")?.split(":") ?? [] : [];
+-  let [, hostPortStr] = req.get("host")?.split(":") ?? [];
+-  let hostnamePort = Number.parseInt(hostnamePortStr, 10);
+-  let hostPort = Number.parseInt(hostPortStr, 10);
++  let hostnamePort = req.app?.enabled("trust proxy") ? getAuthorityPort(req.get("X-Forwarded-Host")) : NaN;
++  let hostPort = getAuthorityPort(req.get("host"));
+   let port = Number.isSafeInteger(hostnamePort) ? hostnamePort : Number.isSafeInteger(hostPort) ? hostPort : "";
+   let hostname = req.hostname.split(/[\\/?#@]/)[0] || "localhost";
+   let resolvedHost = `${hostname}${port ? `:${port}` : ""}`;
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 4ec2733a64446671b9239a62d788ee2386b609d3..2aa2027091687af9e08e3937bc0b9bfe3a9c6fe2 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -47,11 +47,15 @@ function createRemixHeaders(requestHeaders) {
+   }
+   return headers;
+ }
++function getAuthorityPort(authority) {
++  let host = authority?.trimStart();
++  if (!host) return NaN;
++  let separator = host.startsWith("[") ? host.indexOf("]") + 1 : host.indexOf(":");
++  return host[separator] === ":" ? Number.parseInt(host.slice(separator + 1), 10) : NaN;
++}
+ function createRemixRequest(req, res) {
+-  let [, hostnamePortStr] = req.app?.enabled("trust proxy") ? req.get("X-Forwarded-Host")?.split(":") ?? [] : [];
+-  let [, hostPortStr] = req.get("host")?.split(":") ?? [];
+-  let hostnamePort = Number.parseInt(hostnamePortStr, 10);
+-  let hostPort = Number.parseInt(hostPortStr, 10);
++  let hostnamePort = req.app?.enabled("trust proxy") ? getAuthorityPort(req.get("X-Forwarded-Host")) : NaN;
++  let hostPort = getAuthorityPort(req.get("host"));
+   let port = Number.isSafeInteger(hostnamePort) ? hostnamePort : Number.isSafeInteger(hostPort) ? hostPort : "";
+   let hostname = req.hostname.split(/[\\/?#@]/)[0] || "localhost";
+   let resolvedHost = `${hostname}${port ? `:${port}` : ""}`;

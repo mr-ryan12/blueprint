@@ -7,7 +7,10 @@ import {
   listNotes,
   noteListLimit,
 } from "../../app/features/example-notes/notes.repository.server";
-import { noteContentLimit } from "../../app/features/example-notes/notes.validation";
+import {
+  noteContentError,
+  noteContentLimit,
+} from "../../app/features/example-notes/notes.validation";
 import { createDatabase, type Database } from "../../app/lib/db.server";
 import {
   selectDatabaseTarget,
@@ -15,6 +18,7 @@ import {
   withVerifiedDatabaseTarget,
 } from "../../app/lib/db-target.server";
 import { exampleSeedId } from "../../prisma/seed";
+import { inspectMigrationState } from "../../scripts/db-migration-state";
 import {
   migrationHistory,
   publicRelations,
@@ -46,6 +50,24 @@ async function withUnrelatedTable(
   }
 }
 
+async function withUnrelatedCollation(
+  client: pg.Client,
+  check: () => Promise<void>,
+) {
+  await client.query(
+    'CREATE COLLATION public._blueprint_t5_review_order FROM pg_catalog."C"',
+  );
+  try {
+    await check();
+    const { rows } = await client.query(`
+      SELECT to_regcollation('public._blueprint_t5_review_order') IS NOT NULL AS present
+    `);
+    expect(rows).toEqual([{ present: true }]);
+  } finally {
+    await client.query("DROP COLLATION public._blueprint_t5_review_order");
+  }
+}
+
 it("migrates and exercises the notes data lifecycle on a fresh isolated database", async () => {
   const target = selectDatabaseTarget("test", process.env);
   await withVerifiedDatabaseTarget(target, async (client) => {
@@ -56,7 +78,10 @@ it("migrates and exercises the notes data lifecycle on a fresh isolated database
     );
     if (!lock.acquired)
       throw new Error("Another integration run owns this database.");
-    expect(await publicRelations(client)).toEqual([]);
+    const state = await inspectMigrationState(client);
+    if (state.has_objects || state.has_history) {
+      throw new Error("Use a pristine disposable integration database.");
+    }
 
     await withUnrelatedTable(client, async () => {
       expect(runDatabaseCommand("migrate:deploy")).toMatchObject({
@@ -68,7 +93,19 @@ it("migrates and exercises the notes data lifecycle on a fresh isolated database
       ]);
     });
 
-    await withBuiltShell(target, async (origin) => {
+    await withUnrelatedCollation(client, async () => {
+      expect(await inspectMigrationState(client)).toEqual({
+        has_history: false,
+        has_objects: true,
+      });
+      expect(runDatabaseCommand("migrate:deploy")).toMatchObject({
+        status: 1,
+        stderr: "The test database has objects without migration history.\n",
+      });
+      expect(await publicRelations(client)).toEqual([]);
+    });
+
+    await withBuiltShell(target, "127.0.0.1", async (origin) => {
       const response = await fetch(origin, {
         signal: AbortSignal.timeout(2_000),
       });
@@ -126,7 +163,8 @@ it("migrates and exercises the notes data lifecycle on a fresh isolated database
     const database = createDatabase(target.url, () => {});
     try {
       expect(await listNotes(database)).toEqual([]);
-      await checkNotesHttp(target, database);
+      await checkNotesHttp(target, database, "127.0.0.1");
+      await checkNotesHttp(target, database, "::1");
       await withFixtureNotes(database, async (own) => {
         const marker = await createNote(
           database,
@@ -151,6 +189,7 @@ it("migrates and exercises the notes data lifecycle on a fresh isolated database
         await withUnrelatedTable(client, async () => {
           await expectSchemaRefusal();
         });
+        await withUnrelatedCollation(client, expectSchemaRefusal);
 
         await client.query(
           'ALTER TABLE public."ExampleNote" ALTER COLUMN "content" DROP NOT NULL',
@@ -283,8 +322,12 @@ it("migrates and exercises the notes data lifecycle on a fresh isolated database
   });
 });
 
-async function checkNotesHttp(target: DatabaseTarget, database: Database) {
-  await withBuiltShell(target, async (origin) => {
+async function checkNotesHttp(
+  target: DatabaseTarget,
+  database: Database,
+  host: "127.0.0.1" | "::1",
+) {
+  await withBuiltShell(target, host, async (origin) => {
     const url = `${origin}/notes`;
     const empty = await fetch(url);
     expect(empty.status).toBe(200);
@@ -333,6 +376,13 @@ async function checkNotesHttp(target: DatabaseTarget, database: Database) {
       expect(frameworkRejection.status).toBe(400);
       expect(await frameworkRejection.text()).toBe("Bad Request");
 
+      const blank = await form(
+        new URLSearchParams({ intent: "create", content: "   " }),
+      );
+      expect(blank.status).toBe(400);
+      expect(blank.headers.get("cache-control")).toBe("no-store");
+      expect(await blank.text()).toContain(noteContentError);
+
       const rejected = [
         [await form(short, null), 403],
         [await form(short, `${origin}/`), 403],
@@ -343,10 +393,6 @@ async function checkNotesHttp(target: DatabaseTarget, database: Database) {
         [await form("intent=create&content=one&content=two"), 400],
         [await form("intent=create&content=%E9"), 400],
         [await form("intent=delete&id=malformed"), 400],
-        [
-          await form(new URLSearchParams({ intent: "create", content: "   " })),
-          400,
-        ],
         [
           await form(
             new URLSearchParams({ intent: "create", content: content + "😀" }),
