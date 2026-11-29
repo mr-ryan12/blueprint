@@ -8,43 +8,77 @@ Start with [AGENTS.md](AGENTS.md) for contributor guidance and the documentation
 
 ## Run the starter
 
-Use Node **24.22.2** from `.nvmrc` and Yarn **4.18.1** from `package.json`. With nvm, run `nvm install` and `nvm use` from the repository root. If Corepack is missing or on a different version, install the pinned provisioning tool with `npm install --global corepack@0.36.0`.
+Use Node **24.22.2** from `.nvmrc`, Yarn **4.18.1** from `package.json`, and the configured Yarn `node-modules` linker. If Corepack is missing or on a different version, install **0.36.0** with `npm install --global corepack@0.36.0`. The manifest and lockfile pin the application and development dependencies, including Prisma **7.10.1** and Playwright **1.65.0**.
+
+From the repository root, select Node with `nvm install` and `nvm use` if you use nvm, then run:
 
 ```sh
 corepack enable yarn
 corepack install
 node --version
+corepack --version
 yarn --version
 yarn install --immutable
-test -e .env || cp .env.example .env
 yarn db:generate
+test -e .env || cp .env.example .env
 yarn dev
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Development loads the local `.env`, with process environment values taking precedence. The shell accepts the placeholder database URL and starts without contacting PostgreSQL.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). With the placeholder database URL, the home page and `/healthz` work before you configure PostgreSQL. `/readyz` returns 503 until it can query the database. Client generation and builds work from a clean checkout without a `.env`, database URL, or live PostgreSQL server.
 
-Set `DATABASE_URL` to a PostgreSQL URL with a host and database name and `APP_ORIGIN` to the trusted public HTTP(S) origin. Update the origin if you change the development URL. `HOST` defaults to `127.0.0.1` in development and `0.0.0.0` in production. `PORT` defaults to `3000` and `LOG_LEVEL` to `info`. Set `EXAMPLE_NOTES_ENABLED` to `true` or `false` to override its mode default of enabled in development and disabled in production.
+**Enabled notes allow unauthenticated public reads and writes.** Anyone can list, add, or delete notes. Use synthetic text. Development enables the example by default. Production disables it by default and rejects direct reads and mutations while it is off. Set `EXAMPLE_NOTES_ENABLED=true` or `false` to override the mode default. Shipping the application requires a separately planned, implemented, and independently verified authentication feature. [Application shipping gate](docs/development-workflow.md#application-shipping-gate)
 
-Express proxy trust is off by default. If a deployment needs forwarded headers, configure Express to trust only the known proxy addresses or subnets. Require that proxy to overwrite client-supplied forwarding headers and restrict direct access to the application listener. Set `APP_ORIGIN` explicitly to the public origin.
+### Configure native PostgreSQL
 
-## Local PostgreSQL
+Use native PostgreSQL **18.6**. The guarded commands verify that the connected server reports `180006`. A package for the 18 series can install a newer patch, so check the exact version before provisioning. If a native package for 18.6 is unavailable, download the official 18.6 source archive, verify it against the published SHA-256, and follow the PostgreSQL 18 build instructions with a version-specific installation prefix. Put that installation’s `bin` directory first on `PATH` and check `postgres --version` and `psql --version`. [PostgreSQL 18.6 source and checksums](https://ftp.postgresql.org/pub/source/v18.6/) · [PostgreSQL 18 source build](https://www.postgresql.org/docs/18/install-make.html)
 
-Use native PostgreSQL **18.6**. Create a local development database owned by a dedicated login role with permission to create objects in its `public` schema. Use a role without administrative privileges or other role memberships. Set `DATABASE_URL` and `DB_DEVELOPMENT_TARGET` in the local `.env` to match the provisioned target. The target format is `127.0.0.1:<port>/<database>/<role>`. Guarded commands require the literal loopback address, explicit port, URL-encoded password and lowercase database and role identifiers. They reject URL query options.
+Use an isolated local PostgreSQL cluster with a loopback TCP listener, password authentication on TCP, and a private administration socket. For example, with port 5432 available:
 
-Review the SQL under `prisma/migrations/` before applying it to your local development database. Seeding is optional and repeatable.
+```sh
+pg_local="$(mktemp -d /tmp/blueprint-pg.XXXXXX)"
+mkdir -m 700 "$pg_local/socket"
+initdb -D "$pg_local/data" -U blueprint_admin \
+  --auth-local=trust --auth-host=scram-sha-256 --locale=C -E UTF8
+pg_ctl -D "$pg_local/data" -l "$pg_local/postgres.log" \
+  -o "-h 127.0.0.1 -p 5432 -k '$pg_local/socket' -c unix_socket_permissions=0700" -w start
+psql -X -h "$pg_local/socket" -p 5432 -U blueprint_admin -d postgres
+```
+
+In that private `psql` session, confirm `SHOW server_version_num;` returns `180006`. The development and shadow logins own separate databases. The shadow login must be unable to connect to any other database on the server. These grants are for the dedicated cluster above.
+
+```sql
+CREATE ROLE example_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+CREATE ROLE blueprint_shadow_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+CREATE DATABASE blueprint OWNER example_user;
+CREATE DATABASE blueprint_shadow OWNER blueprint_shadow_user;
+REVOKE CONNECT ON DATABASE postgres, template0, template1, blueprint, blueprint_shadow FROM PUBLIC;
+```
+
+Use the interactive `\password example_user` and `\password blueprint_shadow_user` commands to set distinct local passwords. The database owners can create objects in their respective `public` schemas in a newly initialized cluster.
+
+Update the local `.env` with the following values. Replace each password placeholder with its URL-encoded value.
+
+```dotenv
+DATABASE_URL=postgresql://example_user:DEV_PASSWORD@127.0.0.1:5432/blueprint
+DB_DEVELOPMENT_TARGET=127.0.0.1:5432/blueprint/example_user
+SHADOW_DATABASE_URL=postgresql://blueprint_shadow_user:SHADOW_PASSWORD@127.0.0.1:5432/blueprint_shadow
+DB_SHADOW_TARGET=127.0.0.1:5432/blueprint_shadow/blueprint_shadow_user
+APP_ORIGIN=http://127.0.0.1:3000
+```
+
+Guarded URLs require the literal loopback address, explicit port, lowercase database and role identifiers, a password, and no query options. Change the identities with the URLs if you use a different PostgreSQL port. Development and Prisma CLI commands read the local `.env` with process environment values taking precedence. Keep it out of version control. Set `APP_ORIGIN` to the HTTP(S) origin you visit, without a path, query, fragment, or credentials. Update it if you change the app’s host or port.
+
+Read the SQL under `prisma/migrations/`. Deliberately apply it to your own local development database, then run the optional seed if you want sample content.
 
 ```sh
 yarn db:migrate:deploy --target=development
 yarn db:seed --target=development
+yarn dev
 ```
 
-To generate migration SQL from a schema change, configure `DB_SHADOW_TARGET` and `SHADOW_DATABASE_URL` for a fresh disposable PostgreSQL 18.6 database and role. The shadow login must own that database and have no access to other databases on its server. Prisma recreates shadow schema objects while drafting a migration.
+At `/notes`, add a synthetic note, reload to confirm it persists, and delete it. Seeding is repeatable and creates one sample note. For a schema change, use `yarn db:migrate:dev --target=development --name <name>` with a fresh, empty shadow database. Prisma recreates schema objects in the shadow and may apply existing pending migrations to the selected development database. Review those migrations before drafting. The wrapper uses `--create-only` for the new SQL and closes standard input to prevent accepting a reset prompt. Prisma can refuse changes that require a data-loss confirmation. See the [schema diff procedure](docs/example-removal.md#add-a-forward-migration-when-history-has-been-applied) for the notes removal. Review the draft, then apply it deliberately with the deploy command. To stop the private cluster you started above, run `pg_ctl -D "$pg_local/data" -m fast -w stop`.
 
-Run `yarn db:migrate:dev --target=development --name <name>` only when you are ready for Prisma to apply any existing pending migrations to the selected development database. Review those migrations before running the command. Prisma leaves the newly generated draft unapplied. Review its SQL and deliberately apply it with the deploy command. The wrapper supplies Prisma's `--create-only` option and closes standard input so it cannot accept a reset prompt. Guarded Prisma commands use the local CLI and report completion or failure without displaying connection diagnostics.
-
-Prisma reads the local `.env` for CLI commands with injected values taking precedence. Client generation requires no database URL or live database. Application startup opens no database connection and performs no migrations or seeding.
-
-## Check and run the build
+### Check and run the build
 
 ```sh
 yarn audit:dependencies
@@ -57,16 +91,21 @@ yarn playwright install chromium
 yarn test:e2e:shell
 ```
 
-The build runs without application environment values. `yarn test:e2e:shell` starts the built shell on loopback port 4173 with an inert database URL placeholder.
+Playwright **1.65.0** pairs with Chromium and Chromium Headless Shell revision **1254**, browser version **158.0.8127.18**. Use the project installer above. On supported Linux hosts that need system dependencies, use `yarn playwright install --with-deps chromium`. The shell suite starts the built app on loopback port 4173 with an inert database URL. The full Chromium suite also needs port 4174. Keep both ports free before running the full suite.
 
-For the full Chromium suite, also provision a separate, empty disposable PostgreSQL 18.6 database and restricted login using the test isolation rules below. Apply the reviewed migrations to that database through the guarded test deploy command with its target supplied as `DB_TEST_TARGET` and its URL as `TEST_DATABASE_URL` for that invocation. Then inject the browser database identity as `DB_BROWSER_TARGET`, its connection as `BROWSER_DATABASE_URL`, and the distinct `DB_DEVELOPMENT_TARGET` into `yarn test:e2e`. If supplied, the integration `DB_TEST_TARGET` and shadow `DB_SHADOW_TARGET` must also be distinct. The test helper verifies the target before serving the notes app on loopback port 4174. Use the paired Chromium installed by the project command above.
+Build first for integration and full browser tests. Use a private disposable PostgreSQL 18.6 cluster and distinct empty databases and login roles for integration and browser tests. Follow the role and database setup above for each. Revoke default `PUBLIC` database access on that cluster, including on `postgres`, `template1`, and each fixture database. Each test login must own its database, be able to create in its `public` schema, lack elevated privileges and role memberships, and be unable to connect to any other database. The dedicated identities also differ from the development and shadow identities. Keep credentials local.
 
-Build first, then run `yarn test:integration` with an explicit `TEST_DATABASE_URL`, `DB_TEST_TARGET`, and the distinct `DB_DEVELOPMENT_TARGET` injected into the test environment. Provision a fresh database per suite run on a disposable PostgreSQL 18.6 cluster. Its dedicated login must own the test database, have permission to create in `public`, have no elevated privileges or role memberships, and be unable to connect to any other database on that server. On the disposable cluster, remove the default `PUBLIC` connect grants for other databases, including `postgres` and `template1`. The suite verifies target isolation, uses only that database, cleans up its fixture rows, and leaves the applied migration for inspection. Supply a fresh disposable database for each rerun.
+- For `yarn test:integration`, inject the development comparison identity as `DB_DEVELOPMENT_TARGET`, plus the isolated integration identity and URL as `DB_TEST_TARGET` and `TEST_DATABASE_URL`. The suite applies the reviewed migration, exercises the lifecycle, cleans up its fixture rows, and leaves history for inspection. Start each run with a fresh fixture database.
+- For `yarn test:e2e`, first use `yarn db:migrate:deploy --target=test` with `DB_TEST_TARGET` and `TEST_DATABASE_URL` pointing to the empty browser database. Supply the distinct `DB_DEVELOPMENT_TARGET` for both commands. For the suite invocation, pass the browser identity and URL as `DB_BROWSER_TARGET` and `BROWSER_DATABASE_URL`. If supplied, `DB_TEST_TARGET` and `DB_SHADOW_TARGET` must identify separate fixtures. Use a migrated, unseeded browser database.
 
-To start the build yourself, inject configuration into the process environment and run `yarn start` from the repository root. The production command reads the Router build and browser assets from `build/` and uses only the injected environment. For a local smoke test, use these placeholder values.
+Run the production build from the repository root with injected runtime configuration. The following local smoke command leaves notes disabled when the switch is unset. Supply your own local URL to exercise readiness.
 
 ```sh
 HOST=127.0.0.1 APP_ORIGIN=http://127.0.0.1:3000 \
   DATABASE_URL=postgresql://example_user:example_password@127.0.0.1:5432/blueprint \
   yarn start
 ```
+
+`yarn start` reads the build outputs and the injected environment. It does not read `.env`, migrate, or seed. `HOST` defaults to `127.0.0.1` in development and `0.0.0.0` in production. `PORT` defaults to `3000` and `LOG_LEVEL` to `info`. `/healthz` reports process liveness. `/readyz` checks database reachability, including with an empty application schema. Use migration history to verify migrations. Express proxy trust is off by default. If your deployment needs forwarded headers, configure trust for the known proxy addresses or subnets, have that proxy overwrite client-supplied forwarding headers, and restrict direct access to the app listener.
+
+To start a project without notes, follow [manual example removal](docs/example-removal.md).
