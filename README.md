@@ -26,6 +26,8 @@ yarn dev
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). With the placeholder database URL, the home page and `/healthz` work before you configure PostgreSQL. `/readyz` returns 503 until it can query the database. Client generation and builds work from a clean checkout without a `.env`, database URL, or live PostgreSQL server.
 
+`yarn dev` formats logs for local reading with `pino-pretty`. `yarn start` emits structured JSON. Both commands honor `LOG_LEVEL`.
+
 **Enabled notes allow unauthenticated public reads and writes.** Anyone can list, add, or delete notes. Use synthetic text. Development enables the example by default. Production disables it by default and rejects direct reads and mutations while it is off. Set `EXAMPLE_NOTES_ENABLED=true` or `false` to override the mode default. Shipping the application requires a separately planned, implemented, and independently verified authentication feature. [Application shipping gate](docs/development-workflow.md#application-shipping-gate)
 
 ### Configure native PostgreSQL

@@ -59,7 +59,7 @@ function serveStatic(
 async function startServer() {
   const { mode, databaseUrl, host, port, logLevel, settings } =
     parseEnvironment(process.env);
-  const logger = createLogger(logLevel);
+  const logger = createLogger(logLevel, mode === "development");
   const app = express();
   const server = createServer(app);
   const contexts = new WeakMap<Response, RequestContext>();
