@@ -1,1 +1,14 @@
 /workspace/
+/node_modules/
+/.yarn/install-state.gz
+/.yarn/cache/
+/.yarn/unplugged/
+/.react-router/
+/app/generated/
+/build/
+/coverage/
+/playwright-report/
+/test-results/
+.env
+.env.*
+!.env.example
