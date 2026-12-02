@@ -82,6 +82,16 @@ At `/notes`, add a synthetic note, reload to confirm it persists, and delete it.
 
 ### Check and run the build
 
+The `Quality` workflow reports one `quality` check on pull requests and pushes to `main`. On a fresh GitHub-hosted runner it verifies the pinned tools, installs dependencies immutably, audits dependencies, checks types, lints and checks formatting, and runs unit and component tests. It then builds the app and runs PostgreSQL integration and full paired Chromium against that build. The workflow uses a read-only contents token, discards checkout credentials, and uses disposable database fixtures with step-local credentials. Missing fixture or browser prerequisites fail the check. [Workflow definition](.github/workflows/quality.yml)
+
+`yarn audit:dependencies` runs `yarn npm audit --all --recursive` against the resolved npm dependency graph, including direct and transitive, production and development dependencies. An advisory or registry/tooling failure exits nonzero and fails CI. Record the advisory ID, affected dependency path and reviewed disposition, or record the tooling failure with its output. This check covers npm advisories. Action, operating system, container image and source scanning are outside its scope. [Yarn audit](https://yarnpkg.com/cli/npm/audit)
+
+Dependabot is configured to request weekly updates for root npm dependencies managed by Yarn and for GitHub Actions, with limits of three and two open version-update PRs respectively. Updates follow the standard PR review and signoff process. The YAML defines the intended schedule. Activity and required-check enforcement depend on the repository's GitHub setup. [Dependabot configuration](.github/dependabot.yml) · [Development workflow](docs/development-workflow.md#solo-maintainer-signoff)
+
+Node 24.22.2 and PostgreSQL 18.6 are the approved pins for isolated verification. Node 24.22.3 and PostgreSQL 18.7 shipped subsequent security fixes. Review and approve a supported baseline before wider or live use. [Node security release](https://nodejs.org/en/blog/release/v24.22.3) · [PostgreSQL security release](https://www.postgresql.org/about/news/postgresql-187-1712-1616-1520-1425-and-19-rc-2-released-3442/)
+
+To run the local quality checks and the built shell suite after installing dependencies:
+
 ```sh
 yarn audit:dependencies
 yarn typecheck
