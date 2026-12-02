@@ -17,7 +17,14 @@ Choose the database path based on **every environment that uses the migration hi
 4. Remove the notes unit files `tests/unit/notes-request.test.ts` and `tests/unit/notes-validation.test.ts`, and the notes component file `tests/component/notes.test.tsx`. Adapt `tests/unit/bootstrap.test.ts` and `tests/unit/request-context.test.ts` to omit the feature flag while retaining startup and request-context checks. In `tests/unit/db-target.test.ts`, remove the success assertion for the seed command. In `tests/component/home.test.tsx`, render the home without loader props, keep its landmark and text assertions, and delete its notes navigation test.
 5. Delete `tests/integration/database.test.ts` and `tests/integration/database-fixture.ts`. Both support the notes lifecycle. Remove the corresponding Vitest project from `vitest.config.ts` and the `test:integration` script. Keep the unit and component projects.
 6. Delete `tests/e2e/notes.spec.ts`, `scripts/test-server.ts`, and `tests/unit/test-server.test.ts`. Remove the `start:test` script. Make `playwright.config.ts` re-export the default from `./playwright.shell.config` so both `test:e2e` and `test:e2e:shell` still run the shell suite. Remove the notes flag from the shell configuration. In `tests/e2e/shell.spec.ts`, remove the notes link and forged notes request assertions from the health test. Keep its home, liveness and readiness assertions and the other shell tests.
-7. Remove notes-specific setup, seed, test and toggle instructions from your copy’s README. Keep the existing quality workflow on `yarn test` and `yarn test:e2e:shell`, which still exercise the unit, component and shell browser suites. Reusable UI primitives and application tooling can stay.
+7. Remove notes-specific setup, seed, test and toggle instructions from your copy’s README. In `.github/workflows/quality.yml`, replace the database integration and full Chromium step with the following two steps. Delete `.github/scripts/quality-postgres.sh` and update the README’s CI description to match. Keep `Quality` and `quality`, the earlier quality steps including `yarn test`, and the production build. Reusable UI primitives and application tooling can stay.
+
+   ```yaml
+   - name: Install paired Chromium
+     run: yarn playwright install --with-deps chromium
+   - name: Run Chromium against the built shell
+     run: yarn test:e2e:shell
+   ```
 
 ## Take the empty baseline for a never-deployed copy
 
@@ -80,6 +87,6 @@ yarn test:e2e --list
 yarn test:e2e:shell
 ```
 
-Client generation for the zero-model schema uses the normal script without `--require-models`. The browser listing and the executed Chromium shell suite should select real shell cases. The remaining unit and component suites should run actual checks. CI keeps its shell checks. The removed notes integration and full browser flow no longer apply.
+Client generation for the zero-model schema uses the normal script without `--require-models`. Confirm `yarn test` executes both unit and component cases, and the browser listing and Chromium execution select the shell cases. The updated `quality` check runs those same suites and provisions paired Chromium on its Linux runner.
 
 Inject the URL of the isolated database with zero application relations and start the built app with `yarn start`. Check that `/` shows the Blueprint heading in the main landmark without notes navigation, `/notes` returns 404, and `/healthz` and `/readyz` return uncached 200 responses. A database with only Prisma’s applied migration history also meets the empty application schema check. Stop the app and the disposable cluster after the rehearsal.
