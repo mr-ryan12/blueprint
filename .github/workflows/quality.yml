@@ -13,18 +13,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Provision pinned Yarn
         run: |
           npm install --global corepack@0.36.0
           corepack enable yarn
           corepack install
           test "$(node --version)" = "v$(cat .nvmrc)"
+          test "$(corepack --version)" = "0.36.0"
           test "$(yarn --version)" = "$(node -p 'require("./package.json").packageManager.split("@")[1]')"
       - name: Install dependencies
         run: yarn install --immutable
@@ -40,7 +42,5 @@ jobs:
         run: yarn test
       - name: Build the application
         run: yarn build
-      - name: Install paired Chromium
-        run: yarn playwright install --with-deps chromium
-      - name: Run browser tests against the built shell
-        run: yarn test:e2e:shell
+      - name: Run database integration and full Chromium against the build
+        run: bash .github/scripts/quality-postgres.sh
