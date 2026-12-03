@@ -112,4 +112,4 @@ yarn playwright install --with-deps chromium
 DB_DEVELOPMENT_TARGET="$development_target" DB_TEST_TARGET="$browser_target" \
   TEST_DATABASE_URL="$browser_url" yarn db:migrate:deploy --target=test
 DB_DEVELOPMENT_TARGET="$development_target" DB_TEST_TARGET="$integration_target" \
-  DB_BROWSER_TARGET="$browser_target" BROWSER_DATABASE_URL="$browser_url" yarn test:e2e
+  DB_BROWSER_TARGET="$browser_target" yarn test:e2e
