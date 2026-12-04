@@ -145,3 +145,5 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). `/healthz` returns 200 and 
 Notes are off by default. For an isolated notes smoke, apply the reviewed migrations to a separate disposable database using the guarded test command above. Run the migration tooling outside the app container with loopback access to the fixture, for example in the database container's network namespace. Run the app on the private network with the fixture's network address in `DATABASE_URL`, `EXAMPLE_NOTES_ENABLED=true` and an `APP_ORIGIN` that matches the origin you visit. Use synthetic notes because the example allows public reads and writes. App startup only starts the server. Schema changes and seeding are separate operations.
 
 Run `docker stop blueprint-local` to send SIGTERM and let in-flight work drain. Keep the stop timeout above the application's ten-second shutdown deadline.
+
+Follow the [production migration runbook](docs/production-migrations.md) to review, dispatch and verify schema changes through the separate manual workflow.
