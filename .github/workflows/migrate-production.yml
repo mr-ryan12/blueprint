@@ -1,0 +1,102 @@
+name: Migrate production
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Migration target
+        type: choice
+        options: [production]
+        required: true
+      confirmation:
+        description: Type migrate production
+        type: string
+        required: true
+      reviewed_sha:
+        description: Full reviewed main commit SHA
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      evidence: ${{ steps.dispatch.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Validate the first dispatch and reviewed checkout
+        id: dispatch
+        env:
+          MIGRATION_OPERATORS: ${{ vars.PRODUCTION_MIGRATION_OPERATORS }}
+          MIGRATION_TARGET_SHA256: ${{ vars.PRODUCTION_MIGRATION_TARGET_SHA256 }}
+          MIGRATION_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          export MIGRATION_CHECKOUT_SHA="$(git rev-parse --verify HEAD)"
+          node scripts/migrate-workflow.ts validate
+
+  deploy:
+    needs: validate
+    # Check the attempt here even if a partial re-run retains successful outputs.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' &&
+          github.run_attempt == '1' &&
+          needs.validate.result == 'success' &&
+          needs.validate.outputs.evidence ==
+            format('{0}:1:{1}:production:{2}', github.run_id, github.sha, vars.PRODUCTION_MIGRATION_TARGET_SHA256) }}
+    environment: production
+    concurrency:
+      group: migrate-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Provision pinned Yarn
+        run: |
+          npm install --global corepack@0.36.0
+          corepack enable yarn
+          corepack install
+          test "$(node --version)" = "v$(cat .nvmrc)"
+          test "$(corepack --version)" = "0.36.0"
+          test "$(yarn --version)" = "$(node -p 'require("./package.json").packageManager.split("@")[1]')"
+      - name: Install dependencies and provision the pinned Prisma engine
+        id: tooling
+        run: |
+          yarn install --immutable
+          CHECKPOINT_DISABLE=1 PRISMA_HIDE_UPDATE_MESSAGE=1 DOTENV_CONFIG_PATH=/dev/null \
+            node node_modules/prisma/build/index.js version --config prisma.config.ts
+          export MIGRATION_CHECKOUT_SHA="$(git rev-parse --verify HEAD)"
+          node scripts/migrate-workflow.ts verify-tooling
+      - name: Guard and apply reviewed migrations
+        env:
+          MIGRATION_OPERATORS: ${{ vars.PRODUCTION_MIGRATION_OPERATORS }}
+          MIGRATION_TARGET_SHA256: ${{ vars.PRODUCTION_MIGRATION_TARGET_SHA256 }}
+          MIGRATION_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          MIGRATION_VALIDATION_EVIDENCE: ${{ needs.validate.outputs.evidence }}
+          MIGRATION_CHECKOUT_SHA: ${{ steps.tooling.outputs.checkout_sha }}
+          MIGRATION_PRISMA_ENGINE: ${{ steps.tooling.outputs.engine }}
+          MIGRATION_TARGET_CONFIG: ${{ secrets.PRODUCTION_MIGRATION_TARGET }}
+          MIGRATION_DATABASE_URL: ${{ secrets.PRODUCTION_MIGRATION_DATABASE_URL }}
+        run: node scripts/migrate-workflow.ts deploy

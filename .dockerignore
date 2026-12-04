@@ -1,0 +1,36 @@
+# Admit only build inputs. Local development and delivery files stay out.
+**
+!.nvmrc
+!.yarnrc.yml
+!package.json
+!yarn.lock
+!tsconfig.json
+!react-router.config.ts
+!vite.config.ts
+!vite.server.config.ts
+!prisma.config.ts
+!prisma/schema.prisma
+!app/**
+!server/**
+!public/**
+
+# Also exclude local files nested inside admitted source and asset directories.
+**/.env
+**/.env.*
+**/.envrc
+**/.npmrc
+**/.git
+**/.idea
+**/.vscode
+**/.DS_Store
+**/.cache
+**/.react-router
+**/.yarn
+!.yarn/patches/*.patch
+**/node_modules
+**/build
+**/coverage
+**/playwright-report
+**/test-results
+**/workspace
+app/generated

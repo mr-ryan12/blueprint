@@ -82,6 +82,16 @@ At `/notes`, add a synthetic note, reload to confirm it persists, and delete it.
 
 ### Check and run the build
 
+The `Quality` workflow reports one `quality` check on pull requests and pushes to `main`. On a fresh GitHub-hosted runner it verifies the pinned tools, installs dependencies immutably, audits dependencies, checks types, lints and checks formatting, and runs unit and component tests. It then builds the app and runs PostgreSQL integration and full paired Chromium against that build. The workflow uses a read-only contents token, discards checkout credentials, and uses disposable database fixtures with step-local credentials. Missing fixture or browser prerequisites fail the check. [Workflow definition](.github/workflows/quality.yml)
+
+`yarn audit:dependencies` runs `yarn npm audit --all --recursive` against the resolved npm dependency graph, including direct and transitive, production and development dependencies. An advisory or registry/tooling failure exits nonzero and fails CI. Record the advisory ID, affected dependency path and reviewed disposition, or record the tooling failure with its output. This check covers npm advisories. Action, operating system, container image and source scanning are outside its scope. [Yarn audit](https://yarnpkg.com/cli/npm/audit)
+
+Dependabot is configured to request weekly updates for root npm dependencies managed by Yarn and for GitHub Actions, with limits of three and two open version-update PRs respectively. Updates follow the standard PR review and signoff process. The YAML defines the intended schedule. Activity and required-check enforcement depend on the repository's GitHub setup. [Dependabot configuration](.github/dependabot.yml) · [Development workflow](docs/development-workflow.md#solo-maintainer-signoff)
+
+Node 24.22.2 and PostgreSQL 18.6 are the approved pins for isolated verification. Node 24.22.3 and PostgreSQL 18.7 shipped subsequent security fixes. Review and approve a supported baseline before wider or live use. [Node security release](https://nodejs.org/en/blog/release/v24.22.3) · [PostgreSQL security release](https://www.postgresql.org/about/news/postgresql-187-1712-1616-1520-1425-and-19-rc-2-released-3442/)
+
+To run the local quality checks and the built shell suite after installing dependencies:
+
 ```sh
 yarn audit:dependencies
 yarn typecheck
@@ -111,3 +121,29 @@ HOST=127.0.0.1 APP_ORIGIN=http://127.0.0.1:3000 \
 `yarn start` reads the build outputs and the injected environment. It does not read `.env`, migrate, or seed. `HOST` defaults to `127.0.0.1` in development and `0.0.0.0` in production. `PORT` defaults to `3000` and `LOG_LEVEL` to `info`. `/healthz` reports process liveness. `/readyz` checks database reachability, including with an empty application schema. Use migration history to verify migrations. Express proxy trust is off by default. If your deployment needs forwarded headers, configure trust for the known proxy addresses or subnets, have that proxy overwrite client-supplied forwarding headers, and restrict direct access to the app listener.
 
 To start a project without notes, follow [manual example removal](docs/example-removal.md).
+
+## Build and run the container
+
+Use the [approved isolated verification baseline](#check-and-run-the-build). Node 24.22.3 and PostgreSQL 18.7 contain security fixes after these image and fixture pins. Review and approve a supported baseline before wider or live use. Build from the repository root with Docker and BuildKit. The build downloads the pinned tooling and dependencies and compiles without a database or credentials.
+
+```sh
+docker build -t blueprint:local .
+```
+
+The image runs as a non-root user with `NODE_ENV=production`. Supply `APP_ORIGIN` as the browser-facing HTTP(S) origin and `DATABASE_URL` as a PostgreSQL URL reachable from the container. `HOST` defaults to `0.0.0.0` inside the container and `PORT` to `3000`. Set `PORT` if you need a different container port, and publish or route traffic to that port. For an isolated shell smoke with no database, use an inert URL:
+
+```sh
+docker run --rm --name blueprint-local --stop-timeout 15 \
+  -p 127.0.0.1:8080:3000 \
+  -e APP_ORIGIN=http://127.0.0.1:8080 \
+  -e DATABASE_URL=postgresql://127.0.0.1:1/blueprint \
+  blueprint:local
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). `/healthz` returns 200 and `/readyz` returns 503 with the inert URL. To check database readiness, attach the app to a private network with a disposable PostgreSQL service. Use that service's network address in the URL. Inject the URL at runtime through your secret source, or export it in your shell and pass `-e DATABASE_URL` without a value.
+
+Notes are off by default. For an isolated notes smoke, apply the reviewed migrations to a separate disposable database using the guarded test command above. Run the migration tooling outside the app container with loopback access to the fixture, for example in the database container's network namespace. Run the app on the private network with the fixture's network address in `DATABASE_URL`, `EXAMPLE_NOTES_ENABLED=true` and an `APP_ORIGIN` that matches the origin you visit. Use synthetic notes because the example allows public reads and writes. App startup only starts the server. Schema changes and seeding are separate operations.
+
+Run `docker stop blueprint-local` to send SIGTERM and let in-flight work drain. Keep the stop timeout above the application's ten-second shutdown deadline.
+
+Follow the [production migration runbook](docs/production-migrations.md) to review, dispatch and verify schema changes through the separate manual workflow.
