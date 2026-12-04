@@ -396,8 +396,37 @@ async function checkDatabaseHistory(
     WINDOW sequence AS (ORDER BY started_at, id COLLATE "C")
     ORDER BY started_at, id COLLATE "C"
   `);
-  if (validateHistory(rows, reviewed) === 0 && catalog.has_other_objects) {
+  const applied = validateHistory(rows, reviewed);
+  if (applied === 0 && catalog.has_other_objects) {
     throw new Error("Public schema contains objects with no applied history.");
+  }
+
+  // Prisma also selects logs, which the history validation does not read.
+  // The pinned engine needs these write privileges for pending SQL and failure logging.
+  const {
+    rows: [privileges],
+  } = await client.query<{ allowed: boolean }>(
+    `
+      SELECT has_column_privilege('public._prisma_migrations', 'logs', 'SELECT')
+        AND (NOT $1::boolean OR NOT EXISTS (
+          SELECT FROM (VALUES
+            ('id', 'INSERT'),
+            ('checksum', 'INSERT'),
+            ('started_at', 'INSERT'),
+            ('migration_name', 'INSERT'),
+            ('applied_steps_count', 'UPDATE'),
+            ('finished_at', 'UPDATE'),
+            ('logs', 'UPDATE')
+          ) AS required(column_name, privilege)
+          WHERE has_column_privilege(
+            'public._prisma_migrations', required.column_name, required.privilege
+          ) IS NOT TRUE
+        )) AS allowed
+    `,
+    [applied < reviewed.length],
+  );
+  if (!privileges?.allowed) {
+    throw new Error("Migration history privileges rejected.");
   }
 }
 
