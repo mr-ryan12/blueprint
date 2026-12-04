@@ -167,6 +167,12 @@ describe("reviewed Prisma migration history", () => {
     expect(validateHistory([rolledBack, successful], [first, next])).toBe(1);
   });
 
+  it("rejects a finished zero-step row recorded by resolve --applied", () => {
+    expect(() =>
+      validateHistory([rolledBack, { ...successful, steps: 0 }], [first, next]),
+    ).toThrow("Migration history rejected.");
+  });
+
   it.each(
     [
       [],
