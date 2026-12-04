@@ -38,7 +38,7 @@
     "@radix-ui/react-slot": "1.5.0",
     "@react-router/express": "patch:@react-router/express@npm%3A7.18.5#~/.yarn/patches/@react-router-express-npm-7.18.5-dda0152b92.patch",
     "@react-router/node": "7.18.5",
-    "axios": "1.21.0",
+    "axios": "1.21.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "express": "5.3.0",
