@@ -1,4 +1,7 @@
+// Packages
 import { Link } from "react-router";
+
+// Types
 import type { Route } from "./+types/home";
 
 export const meta: Route.MetaFunction = () => [{ title: "Blueprint" }];
