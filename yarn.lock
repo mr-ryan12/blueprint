@@ -2810,7 +2810,7 @@ __metadata:
     eslint-plugin-react-hooks: "npm:7.1.1"
     express: "npm:5.3.0"
     globals: "npm:17.14.0"
-    isbot: "npm:5.2.2"
+    isbot: "npm:5.2.5"
     jsdom: "npm:31.0.0"
     pg: "npm:8.23.1"
     pino: "npm:10.4.0"
@@ -4416,10 +4416,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"isbot@npm:5.2.2":
-  version: 5.2.2
-  resolution: "isbot@npm:5.2.2"
-  checksum: 10c0/df8356dd8745d7fe1922fc8df894bf5560fe959ad7826ac97311c430dc9c6dd628c8aab68d3e45769b50b61411bd4530d874aae07947f6cd04e25206566a7bb3
+"isbot@npm:5.2.5":
+  version: 5.2.5
+  resolution: "isbot@npm:5.2.5"
+  checksum: 10c0/c0c752106ad7fd7c2c82238c320e7b0f106a7b8682199f0ede5bc3a44c255ddb00111375a39dadae1675921e96646874e85b5591acc69bf9c62a2c1339ae6a5e
   languageName: node
   linkType: hard
 
